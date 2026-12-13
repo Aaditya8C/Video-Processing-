@@ -1,368 +1,304 @@
 from manim import *
+import textwrap
 
-# Standalone visual lesson: Two-Phase Locking (2PL)
-# Render at 1920x1080 / 60 fps for smooth motion.
+# Two-Phase Commit Protocol — educational Manim lesson
+# Tested for Python syntax; render with Manim Community 0.22.x.
 
-BG = "#08111F"
-PANEL = "#111F33"
-PANEL_2 = "#162840"
-WHITE_ = "#F4F7FB"
-MUTED = "#91A4BC"
-BLUE = "#45B7F7"       # Transaction T1
-ORANGE = "#FFAA5C"     # Transaction T2
-GREEN = "#54D69A"      # Granted / growing
-RED = "#FF657A"        # Waiting / invalid
-YELLOW = "#FFD166"     # Lock point / important
-PURPLE = "#B69CFF"
+config.pixel_width = 1920
+config.pixel_height = 1080
+config.frame_rate = 30
+
+BG = "#090A0D"
+PANEL = "#15171C"
+PANEL2 = "#1D2027"
+ORANGE = "#FF8A24"
+ORANGE2 = "#FFB15C"
+WHITE = "#F5F5F2"
+MUTED = "#B7BBC4"
+GREEN = "#55D6A0"
+RED = "#FF6262"
+BLUE = "#7EB8FF"
+FONT = "DejaVu Sans"
 
 
-class TwoPhaseLocking(Scene):
+def wrapped_lines(text, width_chars):
+    return "\n".join(textwrap.wrap(text, width=width_chars, break_long_words=False))
+
+
+class TwoPhaseCommit(Scene):
     def construct(self):
         self.camera.background_color = BG
-        self.title = None
-        self.intro_visual()
-        self.phase_map()
-        self.lock_simulation()
-        self.lock_point_and_rule()
-        self.strict_2pl()
-        self.summary_visual()
+        self.opening()
+        self.grocery_story()
+        self.problem_and_goal()
+        self.system_model()
+        self.phase_one()
+        self.phase_two_commit()
+        self.phase_two_abort()
+        self.failure_and_recovery()
+        self.takeaways()
 
-    # ---------- reusable visual helpers ----------
-    def top_title(self, text):
-        new = Text(text, font_size=38, weight=BOLD, color=WHITE_)
-        new.to_edge(UP, buff=0.35)
-        if self.title is None:
-            self.play(FadeIn(new, shift=DOWN * 0.15), run_time=0.55)
-        else:
-            self.play(Transform(self.title, new), run_time=0.45)
-            return self.title
-        self.title = new
-        return new
+    # ---------- reusable, box-first layout helpers ----------
+    def heading(self, kicker, title, subtitle=None):
+        k = Text(kicker.upper(), font=FONT, weight=BOLD, font_size=19, color=ORANGE)
+        t = Text(title, font=FONT, weight=BOLD, font_size=38, color=WHITE)
+        group = VGroup(k, t).arrange(DOWN, aligned_edge=LEFT, buff=0.12)
+        if subtitle:
+            s = Text(subtitle, font=FONT, font_size=19, color=MUTED)
+            group.add(s)
+            s.next_to(t, DOWN, aligned_edge=LEFT, buff=0.13)
+        group.to_edge(UP, buff=0.42).to_edge(LEFT, buff=0.62)
+        return group
 
-    def panel(self, width, height, color=PANEL, radius=0.18):
-        return RoundedRectangle(
-            width=width, height=height, corner_radius=radius,
-            stroke_color="#2A405C", stroke_width=1.6,
-            fill_color=color, fill_opacity=0.96
-        )
+    def panel(self, title, body, width=4.2, height=2.0, accent=ORANGE,
+              body_size=20, title_size=23, body_color=WHITE):
+        rect = RoundedRectangle(corner_radius=0.16, width=width, height=height,
+                                stroke_color=accent, stroke_width=2,
+                                fill_color=PANEL, fill_opacity=1)
+        tag = Text(title, font=FONT, weight=BOLD, font_size=title_size, color=accent)
+        tag.move_to(rect.get_top() + DOWN * 0.34)
+        max_chars = max(16, int(width * 8.2))
+        body_text = Text(wrapped_lines(body, max_chars), font=FONT,
+                         font_size=body_size, color=body_color,
+                         line_spacing=0.9, should_center=True)
+        body_text.move_to(rect.get_center() + DOWN * 0.16)
+        # Fit body strictly inside panel's content region.
+        body_text.scale(min(1, (width - 0.42) / max(body_text.width, 0.01),
+                            (height - 0.82) / max(body_text.height, 0.01)))
+        return VGroup(rect, tag, body_text)
 
-    def pill(self, label, color, width=1.55, height=0.48, font=21):
-        r = RoundedRectangle(width=width, height=height, corner_radius=0.16,
-                             stroke_color=color, stroke_width=2,
-                             fill_color=color, fill_opacity=0.16)
-        t = Text(label, font_size=font, weight=BOLD, color=color)
-        t.move_to(r)
+    def label_box(self, text, color=ORANGE, width=2.2, height=0.56, size=19):
+        r = RoundedRectangle(corner_radius=0.12, width=width, height=height,
+                             stroke_color=color, stroke_width=1.7,
+                             fill_color=PANEL2, fill_opacity=1)
+        t = Text(text, font=FONT, weight=BOLD, font_size=size, color=WHITE)
+        t.scale(min(1, (width - 0.18) / max(t.width, 0.01),
+                    (height - 0.12) / max(t.height, 0.01)))
+        t.move_to(r.get_center())
         return VGroup(r, t)
 
-    def transaction(self, name, color):
-        body = self.panel(2.25, 0.92, PANEL_2)
-        stripe = RoundedRectangle(width=0.12, height=0.72, corner_radius=0.05,
-                                  stroke_width=0, fill_color=color, fill_opacity=1)
-        stripe.move_to(body.get_left() + RIGHT * 0.14)
-        name_t = Text(name, font_size=29, weight=BOLD, color=color)
-        name_t.move_to(body.get_center() + RIGHT * 0.12)
-        return VGroup(body, stripe, name_t)
+    def arrow(self, start, end, color=ORANGE, buff=0.12):
+        return Arrow(start, end, buff=buff, color=color, stroke_width=3,
+                     max_tip_length_to_length_ratio=0.13)
 
-    def resource(self, name, value, color=YELLOW):
-        body = self.panel(2.15, 1.12, PANEL_2)
-        label = Text(name, font_size=22, weight=BOLD, color=YELLOW)
-        val = Text(value, font_size=29, weight=BOLD, color=WHITE_)
-        label.move_to(body.get_center() + UP * 0.22)
-        val.move_to(body.get_center() + DOWN * 0.22)
-        return VGroup(body, label, val)
+    def clear_scene(self):
+        if self.mobjects:
+            self.play(*[FadeOut(m) for m in list(self.mobjects)], run_time=0.7)
 
-    def status(self, text, color, width=2.0):
-        return self.pill(text, color, width=width, height=0.48, font=19)
+    def footer(self, text="TWO-PHASE COMMIT  •  DISTRIBUTED TRANSACTIONS"):
+        f = Text(text, font=FONT, font_size=13, color="#777D87")
+        f.to_edge(DOWN, buff=0.18)
+        return f
 
-    def phase_bar(self, x1, x2, y, label, color, sublabel):
-        line = Line([x1, y, 0], [x2, y, 0], color=color, stroke_width=10)
-        dot1 = Dot([x1, y, 0], radius=0.075, color=color)
-        dot2 = Dot([x2, y, 0], radius=0.075, color=color)
-        title = Text(label, font_size=26, weight=BOLD, color=color)
-        title.move_to([(x1 + x2) / 2, y + 0.48, 0])
-        sub = Text(sublabel, font_size=19, color=WHITE_)
-        sub.move_to([(x1 + x2) / 2, y - 0.48, 0])
-        return VGroup(line, dot1, dot2, title, sub)
+    # ---------- lesson ----------
+    def opening(self):
+        eyebrow = Text("DISTRIBUTED DATABASES", font=FONT, weight=BOLD,
+                       font_size=20, color=ORANGE)
+        title = Text("Two-Phase Commit", font=FONT, weight=BOLD,
+                     font_size=64, color=WHITE)
+        sub = Text("How multiple databases make one shared decision", font=FONT,
+                   font_size=25, color=MUTED)
+        line = Line(LEFT * 2.5, RIGHT * 2.5, color=ORANGE, stroke_width=5)
+        group = VGroup(eyebrow, title, line, sub).arrange(DOWN, buff=0.28)
+        self.play(FadeIn(eyebrow, shift=UP * 0.2), run_time=0.8)
+        self.play(Write(title), run_time=1.5)
+        self.play(GrowFromCenter(line), FadeIn(sub), run_time=1.0)
+        self.wait(2.0)
+        self.clear_scene()
 
-    def step_card(self, number, operation, detail, color):
-        card = self.panel(4.0, 0.92)
-        n = self.pill(str(number), color, width=0.52, height=0.52, font=20)
-        op = Text(operation, font_size=23, weight=BOLD, color=color)
-        desc = Text(detail, font_size=17, color=WHITE_)
-        n.move_to(card.get_left() + RIGHT * 0.42)
-        op.move_to(card.get_center() + LEFT * 0.38 + UP * 0.15)
-        desc.move_to(card.get_center() + RIGHT * 0.45 + DOWN * 0.2)
-        if desc.width > 2.75:
-            desc.scale_to_fit_width(2.75)
-        return VGroup(card, n, op, desc)
+    def grocery_story(self):
+        h = self.heading("01 · The scenario", "One inventory operation, many stores",
+                         "The head office wants to rebalance sanitizer stock across branches.")
+        # Three store cards and a coordinator card, all within safe margins.
+        coord = self.panel("HEAD OFFICE", "Coordinator\nStarts transaction T", 3.5, 2.05,
+                           accent=ORANGE, body_size=21)
+        s1 = self.panel("STORE A", "Local database\nSub-transaction T1", 3.15, 1.8,
+                        accent=BLUE, body_size=19)
+        s2 = self.panel("STORE B", "Local database\nSub-transaction T2", 3.15, 1.8,
+                        accent=BLUE, body_size=19)
+        s3 = self.panel("STORE C", "Local database\nSub-transaction T3", 3.15, 1.8,
+                        accent=BLUE, body_size=19)
+        coord.move_to(UP * 0.65)
+        stores = VGroup(s1, s2, s3).arrange(RIGHT, buff=0.48).move_to(DOWN * 1.65)
+        self.play(FadeIn(h), run_time=0.7)
+        self.play(FadeIn(coord, shift=DOWN * 0.2), run_time=0.8)
+        self.play(LaggedStart(*[FadeIn(s, shift=UP * 0.15) for s in stores], lag_ratio=0.25), run_time=1.2)
+        for store in stores:
+            self.play(Create(self.arrow(coord.get_bottom(), store.get_top(), ORANGE)), run_time=0.45)
+        note = Text("Each store reads its stock and may later update or ship inventory.",
+                    font=FONT, font_size=19, color=MUTED)
+        note.to_edge(DOWN, buff=0.48)
+        self.play(FadeIn(note), run_time=0.6)
+        self.wait(3)
+        self.clear_scene()
 
-    def fade_scene(self):
-        mobs = [m for m in self.mobjects if m is not self.title]
-        if mobs:
-            self.play(*[FadeOut(m) for m in mobs], run_time=0.45)
+    def problem_and_goal(self):
+        h = self.heading("02 · Why coordination matters", "The danger: partial success",
+                         "A network failure can leave different stores with different outcomes.")
+        left = self.panel("WITHOUT ATOMIC COMMIT", "Store A updates stock.\nStore B never receives the instruction.\nStore C ships inventory.",
+                          5.1, 2.65, accent=RED, body_size=21)
+        right = self.panel("WHAT WE NEED", "Either every participant commits,\nor every participant aborts.\nNo mixed final result.",
+                           5.1, 2.65, accent=GREEN, body_size=22)
+        left.move_to(LEFT * 3.0 + DOWN * 0.25)
+        right.move_to(RIGHT * 3.0 + DOWN * 0.25)
+        self.play(FadeIn(h), run_time=0.6)
+        self.play(FadeIn(left), FadeIn(right), run_time=1.0)
+        self.play(Indicate(left, color=RED), run_time=0.8)
+        self.play(Indicate(right, color=GREEN), run_time=0.8)
+        footer = self.footer("ATOMICITY ACROSS MULTIPLE SITES")
+        self.add(footer)
+        self.wait(3)
+        self.clear_scene()
 
-    # ---------- scenes ----------
-    def intro_visual(self):
-        title = Text("TWO-PHASE LOCKING", font_size=58, weight=BOLD, color=WHITE_)
-        title.move_to(UP * 1.15)
-        subtitle = Text("2PL  ·  A rule for acquiring and releasing database locks",
-                        font_size=24, color=MUTED)
-        subtitle.next_to(title, DOWN, buff=0.35)
+    def system_model(self):
+        h = self.heading("03 · The system model", "Who takes part in 2PC?",
+                         "One coordinator manages the decision; each site manages its own local transaction.")
+        c = self.panel("COORDINATOR", "Coordinates the protocol\nCollects votes\nRecords the final decision", 4.0, 2.4,
+                       accent=ORANGE, body_size=19)
+        p1 = self.panel("PARTICIPANT S1", "Runs T1\nKeeps a local log", 3.15, 1.8,
+                        accent=BLUE, body_size=18)
+        p2 = self.panel("PARTICIPANT S2", "Runs T2\nKeeps a local log", 3.15, 1.8,
+                        accent=BLUE, body_size=18)
+        p3 = self.panel("PARTICIPANT S3", "Runs T3\nKeeps a local log", 3.15, 1.8,
+                        accent=BLUE, body_size=18)
+        c.move_to(UP * 0.8)
+        participants = VGroup(p1, p2, p3).arrange(RIGHT, buff=0.5).move_to(DOWN * 1.55)
+        self.play(FadeIn(h), run_time=0.6)
+        self.play(FadeIn(c), run_time=0.8)
+        self.play(LaggedStart(*[FadeIn(p) for p in participants], lag_ratio=0.2), run_time=1.0)
+        for p in participants:
+            self.play(Create(self.arrow(c.get_bottom(), p.get_top(), ORANGE)), run_time=0.35)
+        log = self.panel("LOCAL LOGS", "Each site records its own actions and decisions.\nThere is no single global log.",
+                         7.5, 1.1, accent=ORANGE2, body_size=17, title_size=18)
+        log.move_to(DOWN * 3.0)
+        self.play(FadeIn(log), run_time=0.8)
+        self.wait(3)
+        self.clear_scene()
 
-        growing = self.panel(3.3, 1.35)
-        growing.set_stroke(GREEN, 2.5)
-        g1 = Text("GROWING", font_size=28, weight=BOLD, color=GREEN)
-        g2 = Text("Acquire locks", font_size=21, color=WHITE_)
-        VGroup(g1, g2).arrange(DOWN, buff=0.12).move_to(growing)
+    def phase_one(self):
+        h = self.heading("04 · Phase 1", "Prepare: can everyone commit?",
+                         "The coordinator asks every participant to prepare, not to commit yet.")
+        coord = self.label_box("COORDINATOR", ORANGE, 2.6)
+        p1 = self.label_box("SITE S1", BLUE, 1.8)
+        p2 = self.label_box("SITE S2", BLUE, 1.8)
+        p3 = self.label_box("SITE S3", BLUE, 1.8)
+        coord.move_to(UP * 1.0)
+        parts = VGroup(p1, p2, p3).arrange(RIGHT, buff=1.05).move_to(DOWN * 1.2)
+        self.play(FadeIn(h), FadeIn(coord), run_time=0.7)
+        self.play(LaggedStart(*[FadeIn(p) for p in parts], lag_ratio=0.2), run_time=0.8)
+        for p in parts:
+            a = self.arrow(coord.get_bottom(), p.get_top(), ORANGE)
+            self.play(GrowArrow(a), run_time=0.45)
+        msg = self.panel("MESSAGE 1", "PREPARE T\n“Can you safely commit your part?”", 4.8, 1.35,
+                         accent=ORANGE, body_size=19, title_size=18)
+        msg.move_to(LEFT * 3.65 + UP * 0.05)
+        self.play(FadeIn(msg), run_time=0.7)
+        self.wait(2.2)
+        self.clear_scene()
 
-        shrinking = self.panel(3.3, 1.35)
-        shrinking.set_stroke(RED, 2.5)
-        s1 = Text("SHRINKING", font_size=28, weight=BOLD, color=RED)
-        s2 = Text("Release locks", font_size=21, color=WHITE_)
-        VGroup(s1, s2).arrange(DOWN, buff=0.12).move_to(shrinking)
+        h = self.heading("04 · Phase 1", "Each participant votes", "The vote depends on the local transaction's state.")
+        yes = self.panel("YES · READY T", "Local work is complete.\nWrite <ready T> to the log.\nPromise not to commit or abort alone.",
+                         5.2, 2.55, accent=GREEN, body_size=20)
+        no = self.panel("NO · ABORT T", "The local work cannot commit.\nWrite <no T> to the log.\nSend an abort vote.",
+                        5.2, 2.55, accent=RED, body_size=20)
+        yes.move_to(LEFT * 3.0 + DOWN * 0.35)
+        no.move_to(RIGHT * 3.0 + DOWN * 0.35)
+        self.play(FadeIn(h), FadeIn(yes), FadeIn(no), run_time=1.0)
+        self.wait(2.5)
+        self.clear_scene()
 
-        growing.move_to(LEFT * 2.15 + DOWN * 1.05)
-        shrinking.move_to(RIGHT * 2.15 + DOWN * 1.05)
-        arrow = Arrow(growing.get_right() + RIGHT * 0.15,
-                      shrinking.get_left() + LEFT * 0.15,
-                      color=YELLOW, stroke_width=5, buff=0.05)
-        self.play(Write(title), FadeIn(subtitle, shift=UP * 0.12), run_time=1.0)
-        self.play(FadeIn(growing, shift=UP * 0.25), GrowArrow(arrow),
-                  FadeIn(shrinking, shift=UP * 0.25), run_time=1.0)
-        self.play(Indicate(growing, color=GREEN), Indicate(shrinking, color=RED), run_time=0.8)
-        self.wait(0.8)
-        self.play(FadeOut(VGroup(title, subtitle, growing, shrinking, arrow)), run_time=0.5)
-        self.title = None
+        h = self.heading("04 · Phase 1", "The READY vote is a promise", "This is the key rule that makes the protocol work.")
+        promise = self.panel("AFTER VOTING READY", "The participant has prepared its changes.\nIt must keep enough information to finish later.\nIt waits for the coordinator's final decision.",
+                             8.6, 2.65, accent=ORANGE, body_size=23)
+        promise.move_to(DOWN * 0.35)
+        self.play(FadeIn(h), FadeIn(promise), run_time=1.0)
+        self.play(Indicate(promise, color=ORANGE), run_time=0.8)
+        self.wait(3)
+        self.clear_scene()
 
-    def phase_map(self):
-        self.top_title("The two phases of one transaction")
-        # horizontal time axis
-        y = -0.45
-        x0, x1, x2, x3 = -5.5, -0.25, 0.25, 5.5
-        axis = Arrow([-5.8, y - 0.75, 0], [5.8, y - 0.75, 0],
-                     color=MUTED, buff=0, stroke_width=2.5)
-        grow = self.phase_bar(x0, x1, y, "GROWING PHASE", GREEN,
-                              "Lock / upgrade allowed  ·  Unlock forbidden")
-        shrink = self.phase_bar(x2, x3, y, "SHRINKING PHASE", RED,
-                                "Unlock allowed  ·  New lock forbidden")
-        lock_point = Dot([0, y, 0], radius=0.16, color=YELLOW)
-        lp_label = Text("LOCK POINT", font_size=20, weight=BOLD, color=YELLOW)
-        lp_label.next_to(lock_point, UP, buff=0.55)
-        divider = DashedLine([0, 1.45, 0], [0, -1.55, 0], color=YELLOW, dash_length=0.12)
-        time_label = Text("TIME  →", font_size=18, color=MUTED).next_to(axis, RIGHT, buff=0.1)
+    def phase_two_commit(self):
+        h = self.heading("05 · Phase 2A", "All votes are READY → COMMIT", "The coordinator can commit only after every participant votes yes.")
+        steps = [
+            ("1", "Coordinator receives READY from S1, S2 and S3."),
+            ("2", "Coordinator writes <commit T> in its log."),
+            ("3", "Coordinator sends COMMIT T to every site."),
+            ("4", "Each site commits locally and logs <commit T>."),
+        ]
+        cards = VGroup()
+        for n, txt in steps:
+            num = self.label_box(n, ORANGE, 0.62, 0.62, 20)
+            body = Text(wrapped_lines(txt, 57), font=FONT, font_size=21, color=WHITE,
+                        line_spacing=0.9)
+            body.scale(min(1, 8.6 / max(body.width, 0.01)))
+            row = VGroup(num, body).arrange(RIGHT, buff=0.28, aligned_edge=ORIGIN)
+            row_box = RoundedRectangle(corner_radius=0.12, width=10.2, height=0.92,
+                                       stroke_color="#343943", stroke_width=1.2,
+                                       fill_color=PANEL, fill_opacity=1)
+            row.move_to(row_box.get_center())
+            cards.add(VGroup(row_box, row))
+        cards.arrange(DOWN, buff=0.22).move_to(DOWN * 0.55)
+        self.play(FadeIn(h), run_time=0.6)
+        for card in cards:
+            self.play(FadeIn(card, shift=UP * 0.08), run_time=0.7)
+            self.wait(0.8)
+        self.play(Indicate(cards[-1], color=GREEN), run_time=0.8)
+        self.wait(2.5)
+        self.clear_scene()
 
-        rule = self.panel(9.8, 0.78)
-        rule_text = Text("Once a transaction releases its first lock, it can never acquire another lock.",
-                         font_size=23, weight=BOLD, color=WHITE_)
-        rule.move_to(DOWN * 2.55)
-        rule_text.move_to(rule)
+    def phase_two_abort(self):
+        h = self.heading("05 · Phase 2B", "Any NO vote → ABORT", "One participant's NO is enough to reject the whole transaction.")
+        no = self.label_box("S2 VOTES NO", RED, 2.5, 0.68, 20)
+        decision = self.panel("COORDINATOR DECISION", "Write <abort T> in the coordinator log.\nSend ABORT T to all participants.",
+                              5.3, 1.8, accent=RED, body_size=20)
+        outcomes = self.panel("ALL SITES ABORT", "Each participant rolls back its local work.\nEach site records <abort T>.",
+                              5.3, 1.8, accent=RED, body_size=20)
+        no.move_to(UP * 1.45)
+        decision.move_to(UP * 0.0)
+        outcomes.move_to(DOWN * 1.8)
+        self.play(FadeIn(h), FadeIn(no), run_time=0.7)
+        self.play(FadeIn(decision), GrowArrow(self.arrow(no.get_bottom(), decision.get_top(), RED)), run_time=0.8)
+        self.play(FadeIn(outcomes), GrowArrow(self.arrow(decision.get_bottom(), outcomes.get_top(), RED)), run_time=0.8)
+        self.wait(3)
+        self.clear_scene()
 
-        self.play(Create(axis), FadeIn(time_label), run_time=0.6)
-        self.play(Create(grow), run_time=1.1)
-        self.play(Create(shrink), run_time=1.1)
-        self.play(Create(divider), FadeIn(lock_point, scale=1.4), FadeIn(lp_label), run_time=0.65)
-        self.play(FadeIn(rule), FadeIn(rule_text, shift=UP * 0.1), run_time=0.6)
-        self.play(Indicate(lp_label, color=YELLOW), run_time=0.7)
-        self.wait(1.2)
-        self.fade_scene()
+    def failure_and_recovery(self):
+        h = self.heading("06 · Failures and recovery", "What if a message or server fails?",
+                         "Logs help a restarted process recover the protocol's decision.")
+        a = self.panel("CASE A · NO REPLY", "A participant does not vote before the coordinator's decision.\nThe coordinator cannot safely commit without every READY vote, so it aborts.",
+                       5.3, 2.5, accent=RED, body_size=18)
+        b = self.panel("CASE B · COORDINATOR CRASHES", "A participant already voted READY.\nIt is in the prepared state and must wait.\nAfter recovery, the coordinator checks its log and retransmits the decision.",
+                       5.3, 2.5, accent=ORANGE, body_size=18)
+        a.move_to(LEFT * 3.0 + DOWN * 0.2)
+        b.move_to(RIGHT * 3.0 + DOWN * 0.2)
+        self.play(FadeIn(h), FadeIn(a), FadeIn(b), run_time=1.0)
+        self.wait(4)
+        self.clear_scene()
 
-    def lock_simulation(self):
-        self.top_title("Watch a transaction follow 2PL")
-        # Layout: transaction on left, lock table on right, operations along bottom.
-        t1 = self.transaction("T1", BLUE).move_to(LEFT * 4.6 + UP * 1.15)
-        t2 = self.transaction("T2", ORANGE).move_to(LEFT * 4.6 + DOWN * 0.45)
-        db = self.resource("DATA ITEM A", "Balance = 100").move_to(RIGHT * 3.8 + UP * 1.15)
-        db_b = self.resource("DATA ITEM B", "Status = Open").move_to(RIGHT * 3.8 + DOWN * 0.65)
-        self.play(FadeIn(t1, shift=RIGHT * 0.2), FadeIn(t2, shift=RIGHT * 0.2),
-                  FadeIn(db, shift=LEFT * 0.2), FadeIn(db_b, shift=LEFT * 0.2), run_time=0.8)
+        h = self.heading("06 · The important limitation", "Two-Phase Commit can block",
+                         "A READY participant cannot guess the final outcome.")
+        block = self.panel("WHY IT BLOCKS", "The participant has promised to wait for the coordinator.\nIf the coordinator is unreachable, the participant may be unable to finish.\nThis preserves consistency, but can reduce availability.",
+                           9.0, 2.8, accent=ORANGE, body_size=22)
+        block.move_to(DOWN * 0.35)
+        self.play(FadeIn(h), FadeIn(block), run_time=1.0)
+        self.play(Indicate(block, color=ORANGE), run_time=0.8)
+        self.wait(3.5)
+        self.clear_scene()
 
-        # Lock table panel
-        table = self.panel(4.1, 1.55)
-        table.move_to(UP * 2.0 + RIGHT * 0.3)
-        table_title = Text("LOCK TABLE", font_size=20, weight=BOLD, color=MUTED)
-        table_title.next_to(table, UP, buff=0.12)
-        headers = VGroup(Text("Item", font_size=17, color=MUTED),
-                         Text("Lock", font_size=17, color=MUTED),
-                         Text("Owner", font_size=17, color=MUTED)).arrange(RIGHT, buff=0.8)
-        headers.move_to(table.get_top() + DOWN * 0.3)
-        row_a = VGroup(Text("A", font_size=20, color=WHITE_), Text("—", font_size=20, color=MUTED),
-                       Text("—", font_size=20, color=MUTED)).arrange(RIGHT, buff=0.95)
-        row_a.move_to(table.get_center() + DOWN * 0.12)
-        row_b = VGroup(Text("B", font_size=20, color=WHITE_), Text("—", font_size=20, color=MUTED),
-                       Text("—", font_size=20, color=MUTED)).arrange(RIGHT, buff=0.95)
-        row_b.move_to(table.get_center() + DOWN * 0.52)
-        self.play(FadeIn(table), FadeIn(table_title), FadeIn(headers), FadeIn(row_a), FadeIn(row_b), run_time=0.6)
-
-        # phase indicator and operation strip
-        phase = self.status("GROWING", GREEN, 1.8).move_to(LEFT * 4.5 + DOWN * 1.85)
-        op_panel = self.panel(8.5, 0.72).move_to(DOWN * 2.75 + RIGHT * 0.65)
-        op_text = Text("T1: lock-S(A)  →  read(A)", font_size=23, weight=BOLD, color=GREEN)
-        op_text.move_to(op_panel)
-        self.play(FadeIn(phase), FadeIn(op_panel), FadeIn(op_text), run_time=0.6)
-
-        # T1 gets S(A)
-        req_a = Arrow(t1.get_right(), db.get_left(), color=GREEN, buff=0.12, stroke_width=5)
-        lock_a = self.status("S  ·  T1", GREEN, 1.45).move_to(db.get_bottom() + DOWN * 0.42)
-        self.play(GrowArrow(req_a), run_time=0.55)
-        self.play(Transform(row_a[1], Text("S", font_size=20, color=GREEN).move_to(row_a[1])),
-                  Transform(row_a[2], Text("T1", font_size=20, color=GREEN).move_to(row_a[2])),
-                  FadeIn(lock_a), run_time=0.55)
-        self.play(Transform(op_text, Text("T1 reads A while holding S(A)", font_size=23,
-                                          weight=BOLD, color=GREEN).move_to(op_panel)), run_time=0.5)
-        self.play(Indicate(db, color=GREEN), run_time=0.6)
-
-        # T1 obtains X(B) before any unlock
-        req_b = Arrow(t1.get_right() + DOWN * 0.12, db_b.get_left(), color=GREEN, buff=0.12, stroke_width=5)
-        lock_b = self.status("X  ·  T1", GREEN, 1.45).move_to(db_b.get_bottom() + DOWN * 0.42)
-        self.play(GrowArrow(req_b), run_time=0.55)
-        self.play(Transform(row_b[1], Text("X", font_size=20, color=GREEN).move_to(row_b[1])),
-                  Transform(row_b[2], Text("T1", font_size=20, color=GREEN).move_to(row_b[2])),
-                  FadeIn(lock_b), run_time=0.55)
-        self.play(Transform(op_text, Text("T1 obtains X(B), then writes B", font_size=23,
-                                          weight=BOLD, color=GREEN).move_to(op_panel)), run_time=0.5)
-        self.play(Indicate(db_b, color=GREEN), run_time=0.6)
-
-        # T2 requests X(A) and waits while T1 owns S(A) -- incompatible.
-        wait_arrow = Arrow(t2.get_right(), db.get_left() + DOWN * 0.22,
-                           color=RED, buff=0.12, stroke_width=5)
-        wait = self.status("WAITING", RED, 1.45).move_to(t2.get_bottom() + DOWN * 0.28)
-        self.play(GrowArrow(wait_arrow), FadeIn(wait), run_time=0.65)
-        self.play(Transform(op_text, Text("T2 requests X(A)  ·  WAIT", font_size=23,
-                                          weight=BOLD, color=RED).move_to(op_panel)), run_time=0.5)
-        self.play(Indicate(lock_a, color=YELLOW), run_time=0.6)
-
-        # T1 releases its first lock -> shrinking starts. T2 gets lock.
-        self.play(Transform(phase, self.status("SHRINKING", RED, 1.95).move_to(phase)), run_time=0.45)
-        self.play(Transform(op_text, Text("T1 unlocks A  ·  shrinking phase begins", font_size=22,
-                                          weight=BOLD, color=RED).move_to(op_panel)), run_time=0.5)
-        self.play(FadeOut(lock_a), Transform(row_a[1], Text("—", font_size=20, color=MUTED).move_to(row_a[1])),
-                  Transform(row_a[2], Text("—", font_size=20, color=MUTED).move_to(row_a[2])),
-                  FadeOut(wait_arrow), FadeOut(wait), run_time=0.65)
-        grant = self.status("X  ·  T2", ORANGE, 1.45).move_to(db.get_bottom() + DOWN * 0.42)
-        self.play(FadeIn(grant), Transform(row_a[1], Text("X", font_size=20, color=ORANGE).move_to(row_a[1])),
-                  Transform(row_a[2], Text("T2", font_size=20, color=ORANGE).move_to(row_a[2])), run_time=0.55)
-        self.play(Transform(op_text, Text("T2 is granted X(A) after T1 releases A", font_size=21,
-                                          weight=BOLD, color=ORANGE).move_to(op_panel)), run_time=0.5)
-        self.play(Indicate(db, color=ORANGE), run_time=0.6)
-
-        self.play(Transform(op_text, Text("T1 releases its remaining lock(s)  ·  COMMIT", font_size=21,
-                                          weight=BOLD, color=WHITE_).move_to(op_panel)), run_time=0.5)
-        self.play(FadeOut(lock_b), Transform(row_b[1], Text("—", font_size=20, color=MUTED).move_to(row_b[1])),
-                  Transform(row_b[2], Text("—", font_size=20, color=MUTED).move_to(row_b[2])), run_time=0.55)
-        self.play(Indicate(phase, color=RED), run_time=0.6)
-        self.wait(1.0)
-        self.fade_scene()
-
-    def lock_point_and_rule(self):
-        self.top_title("The lock point: the turning point")
-        # Visualize a transaction's lock count over time.
-        axes = Axes(x_range=[0, 10, 1], y_range=[0, 4, 1],
-                    x_length=10.2, y_length=3.5,
-                    axis_config={"color": MUTED, "stroke_width": 2,
-                                 "include_numbers": False},
-                    tips=False).move_to(DOWN * 0.45)
-        xlab = Text("TIME", font_size=18, color=MUTED).next_to(axes.x_axis, RIGHT, buff=0.12)
-        ylab = Text("LOCKS HELD", font_size=18, color=MUTED).rotate(PI / 2)
-        ylab.next_to(axes.y_axis, LEFT, buff=0.22)
-        pts = [axes.c2p(0, 0), axes.c2p(2, 1), axes.c2p(4, 2), axes.c2p(6, 3),
-               axes.c2p(8, 2), axes.c2p(10, 0)]
-        growing = VMobject().set_points_as_corners(pts[:4]).set_stroke(GREEN, 7)
-        shrinking = VMobject().set_points_as_corners(pts[3:]).set_stroke(RED, 7)
-        lock_dot = Dot(pts[3], radius=0.14, color=YELLOW)
-        lock_label = Text("LOCK POINT", font_size=21, weight=BOLD, color=YELLOW)
-        lock_label.next_to(lock_dot, UP, buff=0.35)
-        g_label = Text("GROWING\nAcquire only", font_size=22, weight=BOLD, color=GREEN)
-        g_label.move_to(axes.c2p(2.0, 3.15))
-        s_label = Text("SHRINKING\nRelease only", font_size=22, weight=BOLD, color=RED)
-        s_label.move_to(axes.c2p(8.0, 3.15))
-        self.play(Create(axes), FadeIn(xlab), FadeIn(ylab), run_time=0.7)
-        self.play(Create(growing), FadeIn(g_label), run_time=1.2)
-        self.play(FadeIn(lock_dot, scale=1.5), FadeIn(lock_label), run_time=0.6)
-        self.play(Create(shrinking), FadeIn(s_label), run_time=1.2)
-
-        forbidden = self.panel(8.8, 0.78)
-        forbidden.set_stroke(RED, 2)
-        forbidden.move_to(DOWN * 2.65)
-        cross = Text("✕", font_size=32, weight=BOLD, color=RED)
-        rule = Text("After the first UNLOCK, a new LOCK request is NOT allowed.",
-                    font_size=23, weight=BOLD, color=WHITE_)
-        cross.move_to(forbidden.get_left() + RIGHT * 0.42)
-        rule.move_to(forbidden.get_center() + RIGHT * 0.22)
-        self.play(FadeIn(forbidden), FadeIn(cross), FadeIn(rule), run_time=0.6)
-        self.wait(1.1)
-        self.fade_scene()
-
-    def strict_2pl(self):
-        self.top_title("Strict 2PL: a commonly used variation")
-        # Compare basic 2PL unlock point with strict 2PL commit boundary.
-        basic = self.panel(5.0, 2.15)
-        basic.move_to(LEFT * 2.8 + UP * 0.55)
-        basic.set_stroke(PURPLE, 2)
-        btitle = Text("BASIC 2PL", font_size=27, weight=BOLD, color=PURPLE)
-        btitle.move_to(basic.get_top() + DOWN * 0.38)
-        bline = Line(basic.get_left() + RIGHT * 0.45 + DOWN * 0.35,
-                     basic.get_right() + LEFT * 0.45 + DOWN * 0.35,
-                     color=PURPLE, stroke_width=5)
-        bmark = Dot(basic.get_center() + DOWN * 0.35, color=YELLOW, radius=0.11)
-        btxt = Text("Exclusive locks may be\nreleased before COMMIT",
-                    font_size=20, color=WHITE_, line_spacing=0.9)
-        btxt.move_to(basic.get_center() + DOWN * 0.70)
-
-        strict = self.panel(5.0, 2.15)
-        strict.move_to(RIGHT * 2.8 + UP * 0.55)
-        strict.set_stroke(GREEN, 2)
-        stitle = Text("STRICT 2PL", font_size=27, weight=BOLD, color=GREEN)
-        stitle.move_to(strict.get_top() + DOWN * 0.38)
-        sline = Line(strict.get_left() + RIGHT * 0.45 + DOWN * 0.35,
-                     strict.get_right() + LEFT * 0.45 + DOWN * 0.35,
-                     color=GREEN, stroke_width=5)
-        commit = Line(strict.get_right() + LEFT * 0.45 + UP * 0.05,
-                      strict.get_right() + LEFT * 0.45 + DOWN * 0.72,
-                      color=YELLOW, stroke_width=4)
-        ctxt = Text("Hold every X-lock\nuntil COMMIT / ABORT",
-                    font_size=20, color=WHITE_, line_spacing=0.9)
-        ctxt.move_to(strict.get_center() + DOWN * 0.70)
-        self.play(FadeIn(basic), FadeIn(strict), run_time=0.65)
-        self.play(FadeIn(btitle), Create(bline), FadeIn(bmark), FadeIn(btxt),
-                  FadeIn(stitle), Create(sline), Create(commit), FadeIn(ctxt), run_time=1.1)
-
-        note = self.panel(9.8, 0.88)
-        note.move_to(DOWN * 2.35)
-        nt = Text("Strict 2PL delays releasing write locks until the transaction finishes.",
-                  font_size=22, weight=BOLD, color=YELLOW)
-        nt.move_to(note)
-        self.play(FadeIn(note), FadeIn(nt), run_time=0.6)
-        self.wait(1.3)
-        self.fade_scene()
-
-    def summary_visual(self):
-        self.top_title("Remember the 2PL rule")
-        cards = VGroup(
-            self.panel(3.3, 1.45).set_stroke(GREEN, 2),
-            self.panel(3.3, 1.45).set_stroke(YELLOW, 2),
-            self.panel(3.3, 1.45).set_stroke(RED, 2),
-        ).arrange(RIGHT, buff=0.38).move_to(UP * 0.35)
-        texts = VGroup(
-            VGroup(Text("1", font_size=30, weight=BOLD, color=GREEN),
-                   Text("GROW", font_size=25, weight=BOLD, color=GREEN),
-                   Text("Acquire locks", font_size=19, color=WHITE_)).arrange(DOWN, buff=0.1),
-            VGroup(Text("2", font_size=30, weight=BOLD, color=YELLOW),
-                   Text("LOCK POINT", font_size=24, weight=BOLD, color=YELLOW),
-                   Text("Last lock acquired", font_size=19, color=WHITE_)).arrange(DOWN, buff=0.1),
-            VGroup(Text("3", font_size=30, weight=BOLD, color=RED),
-                   Text("SHRINK", font_size=25, weight=BOLD, color=RED),
-                   Text("Release locks", font_size=19, color=WHITE_)).arrange(DOWN, buff=0.1),
-        )
-        for text, card in zip(texts, cards):
-            text.move_to(card)
-        ban = self.panel(8.7, 0.9)
-        ban.set_stroke(RED, 2)
-        ban.move_to(DOWN * 1.65)
-        ban_text = Text("NO NEW LOCKS AFTER THE FIRST UNLOCK", font_size=25,
-                        weight=BOLD, color=RED)
-        ban_text.move_to(ban)
-        self.play(LaggedStart(*[FadeIn(c, shift=UP * 0.2) for c in cards], lag_ratio=0.18), run_time=1.0)
-        self.play(LaggedStart(*[FadeIn(t, scale=0.96) for t in texts], lag_ratio=0.18), run_time=0.8)
-        self.play(FadeIn(ban), FadeIn(ban_text), run_time=0.6)
-        self.play(Indicate(ban_text, color=RED), run_time=0.7)
+    def takeaways(self):
+        h = self.heading("07 · Recap", "Remember the two phases", "The protocol separates preparation from the final decision.")
+        p1 = self.panel("PHASE 1 · PREPARE", "Coordinator asks every site to prepare.\nEach site votes READY or NO.",
+                        5.2, 2.2, accent=ORANGE, body_size=21)
+        p2 = self.panel("PHASE 2 · DECIDE", "All READY → COMMIT everywhere.\nAny NO / missing vote → ABORT everywhere.",
+                        5.2, 2.2, accent=GREEN, body_size=21)
+        p1.move_to(LEFT * 3.0 + UP * 0.05)
+        p2.move_to(RIGHT * 3.0 + UP * 0.05)
+        key = self.panel("THE CORE IDEA", "One distributed transaction.\nOne shared outcome.\nLocal logs support recovery.",
+                         7.0, 1.55, accent=ORANGE2, body_size=20, title_size=19)
+        key.move_to(DOWN * 2.0)
+        self.play(FadeIn(h), FadeIn(p1), FadeIn(p2), run_time=1.0)
+        self.play(FadeIn(key), run_time=0.8)
+        self.wait(4)
+        end = Text("END OF LESSON", font=FONT, weight=BOLD, font_size=22, color=ORANGE)
+        end.to_edge(DOWN, buff=0.25)
+        self.play(FadeIn(end), run_time=0.7)
         self.wait(2)
