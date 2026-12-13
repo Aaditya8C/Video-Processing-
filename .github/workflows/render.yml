@@ -1,0 +1,38 @@
+name: Render DBMS video
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libcairo2-dev libpango1.0-dev pkg-config
+
+      - name: Install Manim
+        run: python -m pip install --upgrade pip manim
+
+      - name: Render video
+        run: manim -ql --disable_caching --media_dir media -o dbms-concurrency-video.mp4 scene.py ConcurrencyControl
+
+      - name: Upload rendered video
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbms-concurrency-video
+          path: media/videos/scene/480p15/dbms-concurrency-video.mp4
+          if-no-files-found: error
+          retention-days: 14
