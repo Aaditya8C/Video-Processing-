@@ -1,4 +1,4 @@
-name: Render Two-Phase Commit lesson
+name: Render Two-Phase Commit simulation
 
 on:
   workflow_dispatch:
@@ -10,12 +10,12 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Show exact source revision
+      - name: Show source revision
         run: |
           echo "Commit: $GITHUB_SHA"
           echo "Branch: $GITHUB_REF"
           echo "Workspace: $GITHUB_WORKSPACE"
-          grep -n "def phase_one\|def phase_two_commit\|def failure_and_recovery" scene.py
+          grep -n "def successful_transaction\|def failure_transaction" scene.py
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -27,13 +27,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg libcairo2-dev libpango1.0-dev pkg-config
 
-      - name: Install Manim
-        run: pip install manim==0.22.1
+      - name: Install Manim Community Edition
+        run: python -m pip install --upgrade pip && python -m pip install manim==0.22.1
 
       - name: Validate Python source
         run: python -m py_compile scene.py
 
-      - name: Render lesson
+      - name: Render simulation
         run: manim -qh --fps 30 -r 1920,1080 -o two_phase_commit.mp4 scene.py TwoPhaseCommit
 
       - name: Upload rendered video
