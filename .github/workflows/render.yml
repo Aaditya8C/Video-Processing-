@@ -1,4 +1,4 @@
-name: Render Two-Phase Locking lesson
+name: Render Two-Phase Locking Protocol
 
 on:
   workflow_dispatch:
