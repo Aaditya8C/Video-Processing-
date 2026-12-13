@@ -1,38 +1,32 @@
-name: Render DBMS video
+name: Render Two-Phase Locking lesson
 
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
   render:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
 
-      - name: Install system dependencies
+      - name: Install system packages
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg libcairo2-dev libpango1.0-dev pkg-config
 
       - name: Install Manim
-        run: python -m pip install --upgrade pip manim
+        run: pip install manim
 
-      - name: Render video
-        run: manim -ql --disable_caching --media_dir media -o dbms-concurrency-video.mp4 scene.py ConcurrencyControl
+      - name: Render 1080p60 video
+        run: manim -qh -r 1920,1080 --fps 60 -o two_phase_locking.mp4 scene.py TwoPhaseLocking
 
-      - name: Upload rendered video
+      - name: Upload video
         uses: actions/upload-artifact@v4
         with:
-          name: dbms-concurrency-video
-          path: media/videos/scene/480p15/dbms-concurrency-video.mp4
-          if-no-files-found: error
-          retention-days: 14
+          name: two-phase-locking-1080p60
+          path: media/videos/**/two_phase_locking.mp4
