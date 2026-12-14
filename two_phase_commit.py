@@ -78,6 +78,11 @@ def fit(m, max_w=None, max_h=None):
     return m
 
 
+def polyline(*points):
+    """Open polyline through the given points (a plain VMobject, no extra imports)."""
+    return VMobject().set_points_as_corners([np.array(p, dtype=float) for p in points])
+
+
 def pill(w, h, stroke, fill=None, fill_op=0.0, sw=2.5):
     r = RoundedRectangle(width=w, height=h, corner_radius=h / 2,
                          stroke_color=stroke, stroke_width=sw)
@@ -325,7 +330,7 @@ class VoteDot:
         cx, cy = COORD_R - 0.4, LANE_YS[lane]
         self.circle = (Circle(radius=0.2, stroke_color=C_DIM, stroke_width=3)
                        .set_fill(C_PANEL, opacity=1).move_to(pt(cx, cy)))
-        self.check = (Polyline(pt(-0.09, 0.0), pt(-0.02, -0.08), pt(0.10, 0.09))
+        self.check = (polyline(pt(-0.09, 0.0), pt(-0.02, -0.08), pt(0.10, 0.09))
                       .set_stroke(color=C_BG, width=4, opacity=0).shift(pt(cx, cy)))
         self.cross = (VGroup(Line(pt(-0.08, -0.08), pt(0.08, 0.08)),
                              Line(pt(-0.08, 0.08), pt(0.08, -0.08)))
@@ -591,7 +596,7 @@ class TwoPhaseCommit(Scene):
         col = C_GREEN if ok else C_RED
         icon = VGroup(Circle(radius=0.22, stroke_color=col, stroke_width=3).set_fill(col, opacity=1))
         if ok:
-            icon.add(Polyline(pt(-0.1, 0.0), pt(-0.03, -0.08), pt(0.11, 0.1))
+            icon.add(polyline(pt(-0.1, 0.0), pt(-0.03, -0.08), pt(0.11, 0.1))
                      .set_stroke(color=C_BG, width=4))
         else:
             icon.add(Line(pt(-0.08, -0.08), pt(0.08, 0.08)).set_stroke(color=C_BG, width=4),
